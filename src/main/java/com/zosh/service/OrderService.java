@@ -50,5 +50,7 @@ public interface OrderService {
 
     public DashboardStatsResponse getDashboardStats();
 
+    public DashboardStatsResponse getDashboardStatsByPeriod(String period);
+
     public void deleteOrder(Long orderId) throws OrderException;
 }

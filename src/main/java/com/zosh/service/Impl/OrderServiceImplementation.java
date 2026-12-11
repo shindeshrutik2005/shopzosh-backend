@@ -306,7 +306,6 @@ public class OrderServiceImplementation implements OrderService {
         List<Order> allOrders = orderRepository.findAll();
         return allOrders.stream()
                 .filter(order -> "CANCELLED".equalsIgnoreCase(order.getOrderStatus()))
-                .filter(order -> isPaid(paymentDetails(order).getStatus()))
                 .filter(order -> "CUSTOMER".equalsIgnoreCase(order.getCancelledBy()))
                 .collect(Collectors.toList());
     }
@@ -355,6 +354,11 @@ public class OrderServiceImplementation implements OrderService {
                     .filter(order -> order.getOrderDate() != null
                             && !order.getOrderDate().isBefore(monthStart)
                             && !order.getOrderDate().isAfter(monthEnd))
+                    .filter(order -> isPaid(paymentDetails(order).getStatus())
+                            || "PLACED".equalsIgnoreCase(order.getOrderStatus())
+                            || "CONFIRMED".equalsIgnoreCase(order.getOrderStatus())
+                            || "SHIPPED".equalsIgnoreCase(order.getOrderStatus())
+                            || "DELIVERED".equalsIgnoreCase(order.getOrderStatus()))
                     .mapToDouble(order -> order.getTotalDiscountedPrice() != null ? order.getTotalDiscountedPrice() : 0.0)
                     .sum();
 
@@ -402,8 +406,261 @@ public class OrderServiceImplementation implements OrderService {
                 monthlySales,
                 recentOrders,
                 recentProducts,
-                lowStockProducts
+                lowStockProducts,
+                (String) null, (Double) null, (Long) null, (Long) null,
+                (List<DashboardStatsResponse.ChartDataPoint>) null,
+                (List<DashboardStatsResponse.ChartDataPoint>) null,
+                (List<DashboardStatsResponse.OrderStatusCount>) null,
+                (List<DashboardStatsResponse.RecentOrderResponse>) null
         );
+    }
+
+    @Override
+    public DashboardStatsResponse getDashboardStatsByPeriod(String period) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime startDate;
+        LocalDateTime endDate = now;
+
+        switch (period.toLowerCase()) {
+            case "today":
+                startDate = now.withHour(0).withMinute(0).withSecond(0).withNano(0);
+                break;
+            case "weekly":
+                startDate = now.minusDays(6).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                break;
+            case "monthly":
+                startDate = now.withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                break;
+            default:
+                startDate = now.withHour(0).withMinute(0).withSecond(0).withNano(0);
+        }
+
+        List<User> allUsers = userRepository.findAll();
+        List<Product> allProducts = productsRepository.findAll();
+
+        Long totalCustomers = allUsers.stream()
+                .filter(user -> Role.ROLE_USER.equals(user.getRole()))
+                .count();
+
+        Long totalProducts = (long) allProducts.size();
+
+        Double periodTotalSales = orderRepository.getTotalSalesByPeriod(startDate, endDate);
+        if (periodTotalSales == null) periodTotalSales = 0.0;
+
+        Long periodTotalOrders = orderRepository.getTotalOrdersByPeriod(startDate, endDate);
+        if (periodTotalOrders == null) periodTotalOrders = 0L;
+
+        Long periodDeliveredOrders = orderRepository.getDeliveredOrdersByPeriod(startDate, endDate);
+        if (periodDeliveredOrders == null) periodDeliveredOrders = 0L;
+
+        List<Order> periodOrders = orderRepository.findByOrderDateBetween(startDate, endDate);
+
+        List<DashboardStatsResponse.ChartDataPoint> salesChartData = buildSalesChartData(periodOrders, period, startDate, endDate);
+        List<DashboardStatsResponse.ChartDataPoint> orderHistoryChartData = buildOrderHistoryChartData(periodOrders, period, startDate, endDate);
+        List<DashboardStatsResponse.OrderStatusCount> orderStatusChartData = buildOrderStatusChartData(startDate, endDate);
+        List<DashboardStatsResponse.RecentOrderResponse> recentOrdersDetailed = buildRecentOrdersDetailed(periodOrders);
+
+        return new DashboardStatsResponse(
+                periodTotalOrders,
+                periodTotalSales,
+                totalCustomers,
+                totalProducts,
+                null,
+                null,
+                null,
+                null,
+                period.toLowerCase(),
+                periodTotalSales,
+                periodTotalOrders,
+                periodDeliveredOrders,
+                salesChartData,
+                orderHistoryChartData,
+                orderStatusChartData,
+                recentOrdersDetailed
+        );
+    }
+
+    private List<DashboardStatsResponse.ChartDataPoint> buildSalesChartData(List<Order> orders, String period, LocalDateTime startDate, LocalDateTime endDate) {
+        List<DashboardStatsResponse.ChartDataPoint> chartData = new ArrayList<>();
+
+        if ("today".equalsIgnoreCase(period)) {
+            for (int hour = 0; hour < 24; hour++) {
+                LocalDateTime hourStart = startDate.withHour(hour);
+                LocalDateTime hourEnd = hourStart.plusHours(1).minusSeconds(1);
+                Double hourSales = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(hourStart)
+                                && !o.getOrderDate().isAfter(hourEnd))
+                        .filter(o -> isPaid(paymentDetails(o).getStatus())
+                                || "PLACED".equalsIgnoreCase(o.getOrderStatus())
+                                || "CONFIRMED".equalsIgnoreCase(o.getOrderStatus())
+                                || "SHIPPED".equalsIgnoreCase(o.getOrderStatus())
+                                || "DELIVERED".equalsIgnoreCase(o.getOrderStatus()))
+                        .mapToDouble(o -> o.getTotalDiscountedPrice() != null ? o.getTotalDiscountedPrice() : 0.0)
+                        .sum();
+                String label = String.format("%02d:00", hour);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, hourSales, hourStart.toLocalDate().toString()));
+            }
+        } else if ("weekly".equalsIgnoreCase(period)) {
+            for (int i = 0; i < 7; i++) {
+                LocalDateTime dayStart = startDate.plusDays(i).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                LocalDateTime dayEnd = dayStart.plusDays(1).minusSeconds(1);
+                Double daySales = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(dayStart)
+                                && !o.getOrderDate().isAfter(dayEnd))
+                        .filter(o -> isPaid(paymentDetails(o).getStatus())
+                                || "PLACED".equalsIgnoreCase(o.getOrderStatus())
+                                || "CONFIRMED".equalsIgnoreCase(o.getOrderStatus())
+                                || "SHIPPED".equalsIgnoreCase(o.getOrderStatus())
+                                || "DELIVERED".equalsIgnoreCase(o.getOrderStatus()))
+                        .mapToDouble(o -> o.getTotalDiscountedPrice() != null ? o.getTotalDiscountedPrice() : 0.0)
+                        .sum();
+                String label = dayStart.getDayOfWeek().toString().substring(0, 3);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, daySales, dayStart.toLocalDate().toString()));
+            }
+        } else if ("monthly".equalsIgnoreCase(period)) {
+            int weeksInMonth = (int) java.time.temporal.ChronoUnit.WEEKS.between(startDate.toLocalDate(), endDate.toLocalDate()) + 1;
+            for (int week = 0; week < weeksInMonth; week++) {
+                LocalDateTime weekStart = startDate.plusWeeks(week);
+                LocalDateTime weekEnd = weekStart.plusWeeks(1).minusSeconds(1);
+                LocalDateTime adjustedWeekEnd = weekEnd.isAfter(endDate) ? endDate : weekEnd;
+                Double weekSales = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(weekStart)
+                                && !o.getOrderDate().isAfter(adjustedWeekEnd))
+                        .filter(o -> isPaid(paymentDetails(o).getStatus())
+                                || "PLACED".equalsIgnoreCase(o.getOrderStatus())
+                                || "CONFIRMED".equalsIgnoreCase(o.getOrderStatus())
+                                || "SHIPPED".equalsIgnoreCase(o.getOrderStatus())
+                                || "DELIVERED".equalsIgnoreCase(o.getOrderStatus()))
+                        .mapToDouble(o -> o.getTotalDiscountedPrice() != null ? o.getTotalDiscountedPrice() : 0.0)
+                        .sum();
+                String label = "Week " + (week + 1);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, weekSales, weekStart.toLocalDate().toString()));
+            }
+        }
+
+        return chartData;
+    }
+
+    private List<DashboardStatsResponse.ChartDataPoint> buildOrderHistoryChartData(List<Order> orders, String period, LocalDateTime startDate, LocalDateTime endDate) {
+        List<DashboardStatsResponse.ChartDataPoint> chartData = new ArrayList<>();
+
+        if ("today".equalsIgnoreCase(period)) {
+            for (int hour = 0; hour < 24; hour++) {
+                LocalDateTime hourStart = startDate.withHour(hour);
+                LocalDateTime hourEnd = hourStart.plusHours(1).minusSeconds(1);
+                Long hourCount = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(hourStart)
+                                && !o.getOrderDate().isAfter(hourEnd))
+                        .count();
+                String label = String.format("%02d:00", hour);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, hourCount.doubleValue(), hourStart.toLocalDate().toString()));
+            }
+        } else if ("weekly".equalsIgnoreCase(period)) {
+            for (int i = 0; i < 7; i++) {
+                LocalDateTime dayStart = startDate.plusDays(i).withHour(0).withMinute(0).withSecond(0).withNano(0);
+                LocalDateTime dayEnd = dayStart.plusDays(1).minusSeconds(1);
+                Long dayCount = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(dayStart)
+                                && !o.getOrderDate().isAfter(dayEnd))
+                        .count();
+                String label = dayStart.getDayOfWeek().toString().substring(0, 3);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, dayCount.doubleValue(), dayStart.toLocalDate().toString()));
+            }
+        } else if ("monthly".equalsIgnoreCase(period)) {
+            int weeksInMonth = (int) java.time.temporal.ChronoUnit.WEEKS.between(startDate.toLocalDate(), endDate.toLocalDate()) + 1;
+            for (int week = 0; week < weeksInMonth; week++) {
+                LocalDateTime weekStart = startDate.plusWeeks(week);
+                LocalDateTime weekEnd = weekStart.plusWeeks(1).minusSeconds(1);
+                LocalDateTime adjustedWeekEnd = weekEnd.isAfter(endDate) ? endDate : weekEnd;
+                Long weekCount = orders.stream()
+                        .filter(o -> o.getOrderDate() != null
+                                && !o.getOrderDate().isBefore(weekStart)
+                                && !o.getOrderDate().isAfter(adjustedWeekEnd))
+                        .count();
+                String label = "Week " + (week + 1);
+                chartData.add(new DashboardStatsResponse.ChartDataPoint(label, weekCount.doubleValue(), weekStart.toLocalDate().toString()));
+            }
+        }
+
+        return chartData;
+    }
+
+    private List<DashboardStatsResponse.OrderStatusCount> buildOrderStatusChartData(LocalDateTime startDate, LocalDateTime endDate) {
+        List<Object[]> statusCounts = orderRepository.getOrderStatusCountsByPeriod(startDate, endDate);
+
+        java.util.Map<String, String> statusColors = new java.util.HashMap<>();
+        statusColors.put("PENDING", "#f97316");
+        statusColors.put("PLACED", "#3b82f6");
+        statusColors.put("CONFIRMED", "#a855f7");
+        statusColors.put("SHIPPED", "#06b6d4");
+        statusColors.put("OUT_FOR_DELIVERY", "#14b8a6");
+        statusColors.put("DELIVERED", "#22c55e");
+        statusColors.put("CANCELLED", "#ef4444");
+
+        List<DashboardStatsResponse.OrderStatusCount> chartData = new ArrayList<>();
+        for (Object[] row : statusCounts) {
+            String status = (String) row[0];
+            Long count = ((Number) row[1]).longValue();
+            String color = statusColors.getOrDefault(status.toUpperCase(), "#6b7280");
+            chartData.add(new DashboardStatsResponse.OrderStatusCount(status, count, color));
+        }
+
+        return chartData;
+    }
+
+    private List<DashboardStatsResponse.RecentOrderResponse> buildRecentOrdersDetailed(List<Order> orders) {
+        List<DashboardStatsResponse.RecentOrderResponse> recentOrders = new ArrayList<>();
+
+        List<Order> sortedOrders = orders.stream()
+                .sorted((o1, o2) -> {
+                    LocalDateTime d1 = o1.getCreateAt() != null ? o1.getCreateAt() : LocalDateTime.MIN;
+                    LocalDateTime d2 = o2.getCreateAt() != null ? o2.getCreateAt() : LocalDateTime.MIN;
+                    return d2.compareTo(d1);
+                })
+                .limit(10)
+                .collect(Collectors.toList());
+
+        for (Order order : sortedOrders) {
+            if (order.getOrderItems() != null && !order.getOrderItems().isEmpty()) {
+                for (com.zosh.model.OrderItem item : order.getOrderItems()) {
+                    String productName = item.getProduct() != null ? item.getProduct().getTitle() : "Unknown Product";
+                    String customerName = order.getUser() != null
+                            ? (order.getUser().getFirstName() + " " + order.getUser().getLastName()).trim()
+                            : "Unknown Customer";
+
+                    recentOrders.add(new DashboardStatsResponse.RecentOrderResponse(
+                            order.getId(),
+                            order.getOrderId(),
+                            productName,
+                            customerName,
+                            order.getOrderDate(),
+                            order.getOrderStatus(),
+                            order.getTotalDiscountedPrice()
+                    ));
+                }
+            } else {
+                String customerName = order.getUser() != null
+                        ? (order.getUser().getFirstName() + " " + order.getUser().getLastName()).trim()
+                        : "Unknown Customer";
+
+                recentOrders.add(new DashboardStatsResponse.RecentOrderResponse(
+                        order.getId(),
+                        order.getOrderId(),
+                        "No items",
+                        customerName,
+                        order.getOrderDate(),
+                        order.getOrderStatus(),
+                        order.getTotalDiscountedPrice()
+                ));
+            }
+        }
+
+        return recentOrders;
     }
 
     private Order updateOrderStatus(Long orderId, String status, String updatedBy)

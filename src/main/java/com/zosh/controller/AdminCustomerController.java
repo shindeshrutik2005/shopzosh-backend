@@ -30,7 +30,13 @@ public class AdminCustomerController {
         this.orderRepository = orderRepository;
     }
 
-    // Get all customers - Admin only
+    private boolean isPaid(String status) {
+        return "PAID".equalsIgnoreCase(status)
+                || "COMPLETED".equalsIgnoreCase(status)
+                || "SUCCESS".equalsIgnoreCase(status);
+    }
+
+    // Get all registered accounts - Admin only
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<List<CustomerSummaryResponse>> getAllCustomers() {
@@ -38,11 +44,11 @@ public class AdminCustomerController {
         List<User> allUsers = userRepository.findAll();
 
         List<CustomerSummaryResponse> customers = allUsers.stream()
-                .filter(user -> "ROLE_USER".equals(user.getRole() != null ? user.getRole().name() : null))
                 .map(user -> {
                     List<Order> userOrders = orderRepository.findByUserId(user.getId());
                     Integer orderCount = userOrders.size();
                     Double totalSpent = userOrders.stream()
+                            .filter(order -> isPaid(order.getPaymentDetails() != null ? order.getPaymentDetails().getStatus() : null))
                             .mapToDouble(order -> order.getTotalDiscountedPrice() != null ? order.getTotalDiscountedPrice() : 0.0)
                             .sum();
                     return new CustomerSummaryResponse(user, orderCount, totalSpent);
@@ -52,34 +58,26 @@ public class AdminCustomerController {
         return ResponseEntity.ok(customers);
     }
 
-    // Get customer details by ID - Admin only
+    // Get account details by ID - Admin only
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/{customerId}")
     public ResponseEntity<User> getCustomerById(
             @PathVariable Long customerId) throws UserException {
 
         User user = userRepository.findById(customerId)
-                .orElseThrow(() -> new UserException("Customer not found with id: " + customerId));
-
-        if (!"ROLE_USER".equals(user.getRole() != null ? user.getRole().name() : null)) {
-            throw new UserException("User is not a customer");
-        }
+                .orElseThrow(() -> new UserException("Account not found with id: " + customerId));
 
         return ResponseEntity.ok(user);
     }
 
-    // Get customer order history - Admin only
+    // Get account order history - Admin only
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/{customerId}/orders")
     public ResponseEntity<List<Order>> getCustomerOrders(
             @PathVariable Long customerId) throws UserException {
 
         User user = userRepository.findById(customerId)
-                .orElseThrow(() -> new UserException("Customer not found with id: " + customerId));
-
-        if (!"ROLE_USER".equals(user.getRole() != null ? user.getRole().name() : null)) {
-            throw new UserException("User is not a customer");
-        }
+                .orElseThrow(() -> new UserException("Account not found with id: " + customerId));
 
         List<Order> orders = orderRepository.findByUserId(customerId);
         return ResponseEntity.ok(orders);

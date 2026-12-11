@@ -44,6 +44,10 @@ Thumbs.db
 .env.local
 .env.*.local
 
+# Local configuration (contains credentials)
+application-local.properties
+application-local.yml
+
 # Logs
 *.log
 logs/

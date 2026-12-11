@@ -22,6 +22,7 @@ public class InventoryItemResponse {
     private List<SizeInfo> sizes;
     private Boolean lowStock;
     private CategoryInfo category;
+    private String imageUrl;
 
     @Data
     @AllArgsConstructor
@@ -55,6 +56,7 @@ public class InventoryItemResponse {
                 : List.of();
         this.lowStock = isLowStock(product);
         this.category = buildCategoryInfo(product.getCategory());
+        this.imageUrl = product.getImageUrl();
     }
 
     private CategoryInfo buildCategoryInfo(com.zosh.model.Category category) {

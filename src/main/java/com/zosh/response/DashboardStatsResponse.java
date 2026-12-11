@@ -25,11 +25,52 @@ public class DashboardStatsResponse {
     private List<Product> recentProducts;
     private List<Product> lowStockProducts;
 
+    // Time-period specific fields
+    private String timePeriod;
+    private Double periodTotalSales;
+    private Long periodTotalOrders;
+    private Long periodDeliveredOrders;
+    private List<ChartDataPoint> salesChartData;
+    private List<ChartDataPoint> orderHistoryChartData;
+    private List<OrderStatusCount> orderStatusChartData;
+    private List<RecentOrderResponse> recentOrdersDetailed;
+
     @Data
     @AllArgsConstructor
     @NoArgsConstructor
     public static class MonthlySale {
         private String month;
         private Double sales;
+    }
+
+    @Data
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class ChartDataPoint {
+        private String label;
+        private Double value;
+        private String date;
+    }
+
+    @Data
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class OrderStatusCount {
+        private String status;
+        private Long count;
+        private String color;
+    }
+
+    @Data
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class RecentOrderResponse {
+        private Long id;
+        private String orderId;
+        private String productName;
+        private String customerName;
+        private LocalDateTime orderDate;
+        private String orderStatus;
+        private Integer totalAmount;
     }
 }
