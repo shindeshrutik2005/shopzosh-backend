@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zosh.enums.Role;
+import com.zosh.enums.TrialStatus;
 import com.zosh.exception.OrderException;
 import com.zosh.model.Address;
 import com.zosh.model.Cart;
@@ -28,6 +29,7 @@ import com.zosh.repository.CartRepository;
 import com.zosh.repository.OrderRepository;
 import com.zosh.repository.OrderStatusHistoryRepository;
 import com.zosh.repository.ProductsRepository;
+import com.zosh.repository.TrialBookingRepository;
 import com.zosh.repository.UserRepository;
 import com.zosh.response.DashboardStatsResponse;
 import com.zosh.response.DashboardStatsResponse.MonthlySale;
@@ -41,19 +43,22 @@ public class OrderServiceImplementation implements OrderService {
     private final UserRepository userRepository;
     private final ProductsRepository productsRepository;
     private final OrderStatusHistoryRepository statusHistoryRepository;
+    private final TrialBookingRepository trialBookingRepository;
 
     public OrderServiceImplementation(
             CartRepository cartRepository,
             OrderRepository orderRepository,
             UserRepository userRepository,
             ProductsRepository productsRepository,
-            OrderStatusHistoryRepository statusHistoryRepository) {
+            OrderStatusHistoryRepository statusHistoryRepository,
+            TrialBookingRepository trialBookingRepository) {
 
         this.cartRepository = cartRepository;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.productsRepository = productsRepository;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.trialBookingRepository = trialBookingRepository;
     }
 
     @Override
@@ -342,6 +347,10 @@ public class OrderServiceImplementation implements OrderService {
 
         Long totalProducts = (long) allProducts.size();
 
+        Long trialCount = trialBookingRepository.countByTrialStatusIn(
+                List.of(TrialStatus.BOOKED, TrialStatus.OUT_FOR_TRIAL, TrialStatus.COMPLETED)
+        );
+
         // Monthly sales - last 6 months
         LocalDateTime now = LocalDateTime.now();
         List<MonthlySale> monthlySales = new ArrayList<>();
@@ -403,6 +412,7 @@ public class OrderServiceImplementation implements OrderService {
                 totalSales,
                 totalCustomers,
                 totalProducts,
+                trialCount,
                 monthlySales,
                 recentOrders,
                 recentProducts,
@@ -453,6 +463,8 @@ public class OrderServiceImplementation implements OrderService {
         Long periodDeliveredOrders = orderRepository.getDeliveredOrdersByPeriod(startDate, endDate);
         if (periodDeliveredOrders == null) periodDeliveredOrders = 0L;
 
+        Long trialCount = trialBookingRepository.countPaidByBookingDateBetween(startDate, endDate);
+
         List<Order> periodOrders = orderRepository.findByOrderDateBetween(startDate, endDate);
 
         List<DashboardStatsResponse.ChartDataPoint> salesChartData = buildSalesChartData(periodOrders, period, startDate, endDate);
@@ -465,6 +477,7 @@ public class OrderServiceImplementation implements OrderService {
                 periodTotalSales,
                 totalCustomers,
                 totalProducts,
+                trialCount,
                 null,
                 null,
                 null,

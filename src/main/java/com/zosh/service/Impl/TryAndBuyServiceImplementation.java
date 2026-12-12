@@ -198,6 +198,21 @@ public class TryAndBuyServiceImplementation implements TryAndBuyService {
     public TrialPaymentLinkResponse createTrialCheckout(User user, TrialCheckoutRequest request) throws TrialBookingException {
         ensureTestCredentials();
 
+        // Reconcile existing pending payment before attempting another payment
+        TrialBooking existingPending = trialBookingRepository.findFirstByUserIdAndPaymentStatusOrderByBookingDateDesc(
+                user.getId(), "PENDING"
+        ).orElse(null);
+        if (existingPending != null) {
+            TrialPayment existingPayment = trialPaymentRepository.findByTrialBookingId(existingPending.getId())
+                    .orElse(null);
+            if (existingPayment != null && existingPayment.getRazorpayPaymentLinkId() != null) {
+                return new TrialPaymentLinkResponse(
+                        existingPayment.getRazorpayPaymentLinkUrl(),
+                        existingPayment.getRazorpayPaymentLinkId()
+                    );
+            }
+        }
+
         if (request.getProductIds().size() != MAX_TRIAL_PRODUCTS || request.getSizes().size() != MAX_TRIAL_PRODUCTS) {
             throw new TrialBookingException("Exactly 5 products must be selected for trial");
         }
@@ -311,6 +326,7 @@ public class TryAndBuyServiceImplementation implements TryAndBuyService {
         payment.setRazorpayPaymentLinkId(paymentLinkId);
         payment.setRazorpayPaymentLinkReferenceId(referenceId);
         payment.setRazorpayPaymentLinkStatus(paymentLinkStatus);
+        payment.setRazorpayPaymentLinkUrl(paymentLinkUrl);
         payment.setAmountPaise(amountPaise);
         payment.setCurrency(CURRENCY);
         payment.setPaymentStatus("PENDING");
@@ -422,18 +438,23 @@ public class TryAndBuyServiceImplementation implements TryAndBuyService {
             sendTrialConfirmationSms(trialBooking);
 
             // Remove only the successfully booked group's items from Try Bag
-            TryBag tryBag = tryBagRepository.findByUserId(user.getId());
-            if (tryBag != null) {
-                List<TrialItem> trialItems = trialBooking.getItems();
-                if (trialItems != null) {
-                    for (TrialItem trialItem : trialItems) {
-                        tryBagItemRepository.deleteByTryBagIdAndProductIdAndSize(
-                            tryBag.getId(),
-                            trialItem.getProductId(),
-                            trialItem.getSize()
-                        );
+            try {
+                TryBag tryBag = tryBagRepository.findByUserId(user.getId());
+                if (tryBag != null) {
+                    List<TrialItem> trialItems = trialBooking.getItems();
+                    if (trialItems != null) {
+                        for (TrialItem trialItem : trialItems) {
+                            tryBagItemRepository.deleteByTryBagIdAndProductIdAndSize(
+                                tryBag.getId(),
+                                trialItem.getProduct().getId(),
+                                trialItem.getSize()
+                            );
+                        }
                     }
                 }
+            } catch (Exception e) {
+                logger.warning("Failed to remove booked group items from Try Bag: " + e.getMessage());
+                // Do not fail payment verification if Try Bag cleanup fails
             }
         }
 

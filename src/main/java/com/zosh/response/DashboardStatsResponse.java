@@ -20,6 +20,7 @@ public class DashboardStatsResponse {
     private Double totalSales;
     private Long totalCustomers;
     private Long totalProducts;
+    private Long trialCount;
     private List<MonthlySale> monthlySales;
     private List<Order> recentOrders;
     private List<Product> recentProducts;

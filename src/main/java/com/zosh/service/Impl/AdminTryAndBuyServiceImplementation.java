@@ -244,7 +244,8 @@ public class AdminTryAndBuyServiceImplementation implements AdminTryAndBuyServic
 
     @Override
     public Long getUnreadTrialCount() {
-        return trialBookingRepository.countUnreadByTrialStatus(TrialStatus.BOOKED);
+        return trialBookingRepository.countUnreadByTrialStatusIn(
+                List.of(TrialStatus.BOOKED, TrialStatus.OUT_FOR_TRIAL));
     }
 
     @Override
@@ -402,7 +403,7 @@ public class AdminTryAndBuyServiceImplementation implements AdminTryAndBuyServic
                 trialBooking.getTrialStatus(),
                 trialBooking.getPaymentStatus(),
                 trialBooking.getBookingDate(),
-                false
+                trialBooking.getIsRead()
         );
     }
 

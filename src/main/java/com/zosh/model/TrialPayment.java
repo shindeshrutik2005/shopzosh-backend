@@ -37,6 +37,9 @@ public class TrialPayment {
     @Column(name = "razorpay_payment_link_status")
     private String razorpayPaymentLinkStatus;
 
+    @Column(name = "razorpay_payment_link_url")
+    private String razorpayPaymentLinkUrl;
+
     @Column(name = "amount_paise", nullable = false)
     private Long amountPaise;
 

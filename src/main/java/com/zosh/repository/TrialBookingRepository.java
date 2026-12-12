@@ -1,5 +1,6 @@
 package com.zosh.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +28,8 @@ public interface TrialBookingRepository extends JpaRepository<TrialBooking, Long
 
     List<TrialBooking> findByUserIdAndTrialStatusOrderByBookingDateDesc(Long userId, TrialStatus status);
 
+    Optional<TrialBooking> findFirstByUserIdAndPaymentStatusOrderByBookingDateDesc(Long userId, String paymentStatus);
+
     @Query("SELECT COUNT(tb) FROM TrialBooking tb WHERE tb.trialStatus = ?1")
     long countByTrialStatus(TrialStatus status);
 
@@ -37,4 +40,13 @@ public interface TrialBookingRepository extends JpaRepository<TrialBooking, Long
 
     @Query("SELECT COUNT(tb) FROM TrialBooking tb WHERE tb.trialStatus = ?1 AND tb.isRead = false")
     long countUnreadByTrialStatus(TrialStatus status);
+
+    @Query("SELECT COUNT(tb) FROM TrialBooking tb WHERE tb.trialStatus IN (?1) AND tb.isRead = false")
+    long countUnreadByTrialStatusIn(List<TrialStatus> statuses);
+
+    @Query("SELECT COUNT(tb) FROM TrialBooking tb WHERE tb.bookingDate BETWEEN ?1 AND ?2")
+    long countByBookingDateBetween(LocalDateTime startDate, LocalDateTime endDate);
+
+    @Query("SELECT COUNT(tb) FROM TrialBooking tb WHERE tb.paymentStatus = 'PAID' AND tb.bookingDate BETWEEN ?1 AND ?2")
+    long countPaidByBookingDateBetween(LocalDateTime startDate, LocalDateTime endDate);
 }
